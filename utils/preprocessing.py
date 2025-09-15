@@ -27,30 +27,6 @@ def resample_image(image, target_spacing, interpolation='linear'):
     
     return resampled_image, new_size
 
-
-def calculate_fat_fraction_sitk(ip_image, op_image):
-    """
-    Calculate fat fraction images using T1 Dixon IP and OP images with SimpleITK.
-    """
-    # Convert SimpleITK images to NumPy arrays
-    ip_array = sitk.GetArrayFromImage(ip_image).astype(np.float32)
-    op_array = sitk.GetArrayFromImage(op_image).astype(np.float32)
-
-    # Calculate water and fat signals
-    water_signal = (ip_array + op_array) / 2
-    fat_signal = (ip_array - op_array) / 2
-
-    # Calculate fat fraction
-    fat_fraction = fat_signal / (water_signal + fat_signal + 1e-8)  # Avoid division by zero
-    fat_fraction = np.clip(fat_fraction, 0, 1)  # Clip values to [0, 1]
-
-    # Convert back to SimpleITK image
-    fat_fraction_image = sitk.GetImageFromArray(fat_fraction)
-    fat_fraction_image.CopyInformation(ip_image)  # Preserve spatial metadata
-
-    return fat_fraction_image
-
-
 def relabel_components(image, std_threshold=2.0, min_voxels = 1000):
     """
     Relabels connected components based on Y-axis position (head to pelvis),
@@ -116,14 +92,15 @@ def relabel_components(image, std_threshold=2.0, min_voxels = 1000):
     # Convert back to SimpleITK image
     unique_labels = np.unique(reordered_lbl_array)
     unique_labels = unique_labels[unique_labels != 0]  # Exclude background (label 0)
-    print(f"Unique labels after relabeling: {unique_labels}")
+    print(f"Unique labels after relabeling: {unique_labels}\n")
     
     reordered_image = sitk.GetImageFromArray(reordered_lbl_array)
     reordered_image.CopyInformation(image)
     reordered_image = sitk.Cast(reordered_image, sitk.sitkUInt8)
+    
+    total_volume = np.sum(volumes) * voxel_volume
 
-    return reordered_image
-
+    return reordered_image, total_volume
 
 def get_valid_lesions(image, save_path=None, min_diameter_mm=5.0, min_volume=200):
     """
@@ -191,28 +168,26 @@ def preprocess_image(img):
     sitk.WriteImage(img_n4, os.path.join(res_path, 'img_n4.nii.gz'))
 
     # --- Denoising via anisotropic diffusion ---
-    # This or Non-Local-Means
     print("Applying anisotropic diffusion denoising…")
     denoise = sitk.CurvatureAnisotropicDiffusionImageFilter()
     denoise.SetTimeStep(0.0625)
     denoise.SetNumberOfIterations(5)
-    denoise.SetConductanceParameter(3.0)
+    denoise.SetConductanceParameter(2.0)
     img_denoised = denoise.Execute(img_n4)
     sitk.WriteImage(img_denoised, os.path.join(res_path, 'img_denoised.nii.gz'))
 
-    # --- Percentile-based Contrast Stretching ---
-    print("Applying percentile contrast stretch…")
-    arr = sitk.GetArrayFromImage(img_denoised).astype(np.float32)
-    p2, p98 = np.percentile(arr, (2, 98))
-    arr_cs = exposure.rescale_intensity(arr, in_range=(p2, p98), out_range=(0.0, 1.0))
-    img_cs = sitk.GetImageFromArray(arr_cs)
-    img_cs.CopyInformation(img_denoised)
-    sitk.WriteImage(img_cs, os.path.join(res_path, 'img_contrast_stretch.nii.gz'))
-    
-    # --- Intensity normalization (zero mean, unit variance) ---
+    # Prepare numpy arrays + mask
+    arr_d = sitk.GetArrayFromImage(img_denoised).astype(np.float32)
+    arr_m = sitk.GetArrayFromImage(mask).astype(bool)
+
+    # --- Intensity normalization  ---
     print("Normalizing intensities…")
-    norm_filter = sitk.NormalizeImageFilter()
-    img_norm = norm_filter.Execute(img_cs)
+    mu  = arr_d[arr_m].mean()
+    std = arr_d[arr_m].std() + 1e-8
+    arr_norm = arr_d.copy()
+    arr_norm[arr_m] = (arr_d[arr_m] - mu) / std
+    img_norm = sitk.GetImageFromArray(arr_norm)
+    img_norm.CopyInformation(img_denoised)
     sitk.WriteImage(img_norm, os.path.join(res_path, 'img_normalized.nii.gz'))
-    
+
     return img_norm
