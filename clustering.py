@@ -4,12 +4,12 @@ import SimpleITK as sitk
 from skimage.segmentation import slic
 from tqdm import tqdm
 
-from utils.preprocessing import resample_image, relabel_components
+from utils.preprocessing import resample_image, relabel_components, preprocess_image
 from utils.metrics import overlap_metrics, hd95_assd, surface_dice_at_tolerance
 
 
 def clustering(patient_id, min_lesion_vox=10, min_fraction=0.1, n_segments=1600, compactness=0.1, slic_zero=False, use_two_images=False,
-    sigma=0.0, save_prefix="default", target_sv_vol=None, min_segments=200, max_segments=10000):
+    sigma=0.0, save_prefix="default", target_sv_vol=150, min_segments=200, max_segments=10000):
     num = int(patient_id.split('_')[1])
 
     # Paths
@@ -36,6 +36,10 @@ def clustering(patient_id, min_lesion_vox=10, min_fraction=0.1, n_segments=1600,
     lbl = sitk.Resample(lbl, t1, sitk.Transform(), sitk.sitkNearestNeighbor, 0.0, lbl.GetPixelID())
     lesion = sitk.Resample(lesion, t1, sitk.Transform(), sitk.sitkNearestNeighbor, 0.0, lesion.GetPixelID())
     lbl = sitk.Cast(lbl, sitk.sitkUInt8)
+    
+    # Preprocess images
+    t1 = preprocess_image(t1)
+    t2 = preprocess_image(t2)
 
     # Compute connected spine components
     connected_components = sitk.ConnectedComponent(lbl)

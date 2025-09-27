@@ -27,7 +27,7 @@ def resample_image(image, target_spacing, interpolation='linear'):
     
     return resampled_image, new_size
 
-def relabel_components(image, std_threshold=2.0, min_voxels = 1000):
+def relabel_components(image, min_volume = 500, max_volume = 250000):
     """
     Relabels connected components based on Y-axis position (head to pelvis),
     calculates volume and centroid, and optionally saves the relabeled image.
@@ -48,20 +48,10 @@ def relabel_components(image, std_threshold=2.0, min_voxels = 1000):
         num_voxels = len(coords)
         centroids.append((label, [mean_z, mean_y, mean_x], num_voxels))
     
-    # Calculate mean and standard deviation of volumes
-    volumes = np.array([num_voxels for _, _, num_voxels in centroids])
-    mean_volume = np.mean(volumes)
-    std_volume = np.std(volumes)
-    
-    low_volume = mean_volume - std_threshold * std_volume
-    high_volume = mean_volume + std_threshold * std_volume
-    print(f"Mean volume: {mean_volume}, Std volume: {std_volume}")
-    print(f"Volume threshold: {low_volume} to {high_volume}")
-    
     # Filter components based on volume threshold
     valid_centroids = []
     for label, mean, num_voxels in centroids:
-        if (num_voxels >= min_voxels) and (low_volume <= num_voxels <= high_volume):
+        if (min_volume <= num_voxels <= max_volume):
             valid_centroids.append((label, mean, num_voxels))
     
     # Sort components by Y coordinate (head to feet)
@@ -76,30 +66,28 @@ def relabel_components(image, std_threshold=2.0, min_voxels = 1000):
 
     print("\nComponent details (after Y-axis relabeling):")
     print("Label | Volume (mm³) | Centroid (x, y, z) ")
-    
+    total_volume = 0
     for new_label, (old_label, mean, num_voxels) in enumerate(centroids_sorted, start=1):
         component_mask = lbl_array == old_label
 
         # Define volume and centroid
         volume = num_voxels * voxel_volume
         mean_z, mean_y, mean_x = mean[0], mean[1], mean[2]
+        total_volume += volume
+        reordered_lbl_array[component_mask] = new_label
 
         print(f"{new_label:5d} | {volume:8.2f} mm³ | ({mean_x:.2f}, {mean_y:.2f}, {mean_z:.2f})")
 
-        # Assign new label
-        reordered_lbl_array[component_mask] = new_label
 
     # Convert back to SimpleITK image
     unique_labels = np.unique(reordered_lbl_array)
-    unique_labels = unique_labels[unique_labels != 0]  # Exclude background (label 0)
+    unique_labels = unique_labels[unique_labels != 0]
     print(f"Unique labels after relabeling: {unique_labels}\n")
     
     reordered_image = sitk.GetImageFromArray(reordered_lbl_array)
     reordered_image.CopyInformation(image)
     reordered_image = sitk.Cast(reordered_image, sitk.sitkUInt8)
     
-    total_volume = np.sum(volumes) * voxel_volume
-
     return reordered_image, total_volume
 
 def get_valid_lesions(image, save_path=None, min_diameter_mm=5.0, min_volume=200):
@@ -158,14 +146,11 @@ def get_valid_lesions(image, save_path=None, min_diameter_mm=5.0, min_volume=200
 #TODO: Finalize preprocessing steps
 
 def preprocess_image(img):
-    res_path = 'Results'
-    sitk.WriteImage(img, os.path.join(res_path, 'img_original.nii.gz'))
     # --- Bias field correction (N4ITK) ---
     print("Applying N4 bias field correction to image…")
     mask = sitk.OtsuThreshold(img, 0, 1, 200)
     n4 = sitk.N4BiasFieldCorrectionImageFilter()
     img_n4 = n4.Execute(img, mask)
-    sitk.WriteImage(img_n4, os.path.join(res_path, 'img_n4.nii.gz'))
 
     # --- Denoising via anisotropic diffusion ---
     print("Applying anisotropic diffusion denoising…")
@@ -174,7 +159,6 @@ def preprocess_image(img):
     denoise.SetNumberOfIterations(5)
     denoise.SetConductanceParameter(2.0)
     img_denoised = denoise.Execute(img_n4)
-    sitk.WriteImage(img_denoised, os.path.join(res_path, 'img_denoised.nii.gz'))
 
     # Prepare numpy arrays + mask
     arr_d = sitk.GetArrayFromImage(img_denoised).astype(np.float32)
@@ -188,6 +172,5 @@ def preprocess_image(img):
     arr_norm[arr_m] = (arr_d[arr_m] - mu) / std
     img_norm = sitk.GetImageFromArray(arr_norm)
     img_norm.CopyInformation(img_denoised)
-    sitk.WriteImage(img_norm, os.path.join(res_path, 'img_normalized.nii.gz'))
 
     return img_norm
