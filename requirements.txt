@@ -1,3 +1,6 @@
+joblib
+matplotlib
+networkx
 SimpleITK
 scikit-image
 scikit-learn
@@ -5,4 +8,5 @@ scipy
 numpy
 torch
 torch-geometric
+tqdm
 pyradiomics @ git+https://github.com/AIM-Harvard/pyradiomics.git@master

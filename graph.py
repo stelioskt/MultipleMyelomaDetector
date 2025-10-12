@@ -91,4 +91,9 @@ def build_graph(supervoxels, features, labels, components, centroids, pid):
     else:
         edge_index = torch.empty((2, 0), dtype=torch.long)
 
-    return Data(x=x, edge_index=edge_index, y=y, comp=comp, pos=pos, sv_ids=sv_ids, pid=pid)
+    data = Data(x=x, edge_index=edge_index, y=y, comp=comp, pos=pos, sv_ids=sv_ids, pid=pid)
+    
+    print(f"Graph created with {data.num_nodes} nodes and {data.num_edges} edges")
+    print(f"Lesion precentage: {data.y.sum().item()/data.num_nodes:.2%}")  # type: ignore
+    
+    return data

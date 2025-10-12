@@ -8,6 +8,7 @@ from feature_extraction import extract_radiomics_features, configure_radiomics
 from feature_selection import fit_feature_selector, apply_feature_selector
 from graph import build_graph
 from utils.check import check_data_integrity
+from utils.utils import load_quintiles
 
 # === CONFIG ===
 FEATURE_DIR = "Results/Features"
@@ -70,14 +71,19 @@ def run_feature_selection():
     print("[✓] Feature selection model saved.\n")
 
 # === STEP 3: Construct graphs using cleaned features ===
-def build_graphs():
+def build_graphs(radiomics=False, quintile=False):
     print("[STEP 3] Building graphs...")
     count = 0
     for fname in os.listdir(FEATURE_DIR):
         if fname.endswith("_feats.npy"):
             pid = "_".join(fname.split('_')[:2])
             print(f" - Building graph for {pid}")
-            feats = np.load(os.path.join(FEATURE_DIR, f"{pid}_feats.npy"))
+            if radiomics or quintile:
+                radiomic_feats = np.load(os.path.join(FEATURE_DIR, f"{pid}_feats.npy")) if radiomics else None
+                quintile_feats = load_quintiles(pid) if quintile else None
+                feats = np.hstack([f for f in [radiomic_feats, quintile_feats] if f is not None])
+            else:
+                raise ValueError("At least one feature type (radiomics or quintile) must be chosen.")
             labels = np.load(os.path.join(FEATURE_DIR, f"{pid}_labels.npy"))
             comps = np.load(os.path.join(FEATURE_DIR, f"{pid}_comps.npy"))
             centroids = np.load(os.path.join(FEATURE_DIR, f"{pid}_centroids.npy"))
@@ -95,8 +101,9 @@ def build_graphs():
             count += 1
     print(f"[✓] Saved {count} graph(s).\n")
 
+
 # === Pipeline Execution ===
 if __name__ == "__main__":
     save_patient_features()
     run_feature_selection()
-    build_graphs()
+    build_graphs(radiomics=True, quintile=False)

@@ -9,7 +9,7 @@ logger.setLevel(logging.ERROR)
 logging.getLogger('radiomics').setLevel(logging.ERROR)
 
 
-def configure_radiomics(bin_width=25, spacing=None, enabled_features=None):
+def configure_radiomics(bin_width=25, spacing=(1,1,1), enabled_features=None):
     settings = {
         'binWidth': bin_width,
         'resampledPixelSpacing': spacing,

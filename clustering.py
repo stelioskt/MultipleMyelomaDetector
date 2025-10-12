@@ -8,8 +8,19 @@ from utils.preprocessing import resample_image, relabel_components, preprocess_i
 from utils.metrics import overlap_metrics, hd95_assd, surface_dice_at_tolerance
 
 
-def clustering(patient_id, min_lesion_vox=10, min_fraction=0.1, n_segments=1600, compactness=0.1, slic_zero=False, use_two_images=False,
-    sigma=0.0, save_prefix="default", target_sv_vol=150, min_segments=200, max_segments=10000):
+def clustering(patient_id: str,
+               min_lesion_vox: int = 10,
+               min_fraction: float = 0.1,
+               n_segments: int = 1600,
+               compactness: float = 0.1,
+               slic_zero: bool = False,
+               use_two_images: bool = False,
+               sigma: float = 0.0,
+               save_prefix: str = "default",
+               target_sv_vol: int = 150,
+               min_segments: int = 200,
+               max_segments: int = 10000
+               ):
     num = int(patient_id.split('_')[1])
 
     # Paths
@@ -53,7 +64,6 @@ def clustering(patient_id, min_lesion_vox=10, min_fraction=0.1, n_segments=1600,
     lesion_arr= sitk.GetArrayFromImage(lesion) > 0
 
     # ==================== Supervoxel segmentation ====================
-    #TODO: Fine-tune SLIC parameters
     if use_two_images:
         img_for_slic = np.stack([t1_arr, t2_arr], axis=-1)
         channel_axis = -1
@@ -79,6 +89,11 @@ def clustering(patient_id, min_lesion_vox=10, min_fraction=0.1, n_segments=1600,
     )
     num_nodes  = int(supervoxels.max())
     print(f"Generated {num_nodes} supervoxels\n")
+
+    # Basic sanity check
+    sh_t1, sh_t2, sh_sv = t1_arr.shape, t2_arr.shape, supervoxels.shape
+    if not (sh_t1 == sh_t2 == sh_sv):
+        raise RuntimeError(f"Shape mismatch after alignment: T1{sh_t1}, T2{sh_t2}, SV{sh_sv}")
 
     # Save supervoxels
     supervox_img = sitk.GetImageFromArray(supervoxels.astype(np.int32))

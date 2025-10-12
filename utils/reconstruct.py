@@ -1,6 +1,7 @@
 import os
 import SimpleITK as sitk
 import numpy as np
+import torch
 
 
 def load_label_volume(path: str):
@@ -22,7 +23,11 @@ def paint_volume_from_nodes(lbl_arr: np.ndarray, sv_ids: np.ndarray, node_values
     - sv_ids: 1D array of label IDs (must match labels present in lbl_arr)
     - node_values: 1D array of values aligned with sv_ids
     """
-    sv_ids = np.asarray(sv_ids).astype(np.int64).ravel()
+    if isinstance(sv_ids, torch.Tensor):
+        sv_ids = sv_ids.detach().cpu().numpy()
+    else:
+        sv_ids = np.asarray(sv_ids)
+    sv_ids = sv_ids.astype(np.int64).ravel()
     node_values = np.asarray(node_values).ravel()
 
     if sv_ids.shape[0] != node_values.shape[0]:
@@ -39,8 +44,6 @@ def paint_volume_from_nodes(lbl_arr: np.ndarray, sv_ids: np.ndarray, node_values
     valid_mask = (sv_ids >= 0) & (sv_ids <= max_lbl)
     if not np.all(valid_mask):
         missing = sv_ids[~valid_mask]
-        # Optional: log or warn here if you have a logger
-        # print(f"[reconstruct] Warning: {missing.size} sv_ids out of range [0,{max_lbl}] skipped (e.g., {missing[:5]})")
         sv_ids = sv_ids[valid_mask]
         node_values = node_values[valid_mask]
 
@@ -52,7 +55,7 @@ def paint_volume_from_nodes(lbl_arr: np.ndarray, sv_ids: np.ndarray, node_values
     return out.astype(out_dtype, copy=False)
 
 
-def compute_supervoxel_path(patient_id: str):
+def compute_supervoxel_path(patient_id: str, initial: bool = False) -> str | None:
     """
     Derive the path to the saved supervoxel NIfTI from patient_id.
     Tries Results/supervoxels_<num>.nii.gz and Results/supervoxels_<num:03d>.nii.gz
@@ -63,7 +66,10 @@ def compute_supervoxel_path(patient_id: str):
     except Exception:
         return None
     
-    path = os.path.join("Results/Supervoxels", f"supervoxels_{num}.nii.gz")
+    if initial:
+        path = os.path.join("Results/Supervoxels/initial", f"supervoxels_{num}.nii.gz")
+    else:
+        path = os.path.join("Results/Supervoxels", f"supervoxels_{num}.nii.gz")
     if os.path.exists(path):
         return path
     
